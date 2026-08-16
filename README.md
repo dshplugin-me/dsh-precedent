@@ -13,6 +13,8 @@ English | [简体中文](README.zh.md)
 [![Index](https://img.shields.io/badge/index-none%20required-0891B2)](#why-there-is-no-index)
 [![Indexed on dshplugin.me](https://dshplugin.me/badge.svg)](https://dshplugin.me)
 
+<img src="assets/readme-hero.png" alt="dsh-precedent turns session logs into an evidence-backed command ledger" width="880">
+
 </div>
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin that reads the session log DSH already writes and hands the agent a short, **cited** ledger of what has actually worked in this workspace — the commands that succeed, the ones that reliably fail, and the variant that fixed them.

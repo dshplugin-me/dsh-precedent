@@ -13,6 +13,8 @@
 [![Index](https://img.shields.io/badge/index-none%20required-0891B2)](#为什么不需要索引)
 [![Indexed on dshplugin.me](https://dshplugin.me/badge.svg)](https://dshplugin.me)
 
+<img src="assets/readme-hero.png" alt="dsh-precedent 把会话日志提炼成带出处的经验台账" width="880">
+
 </div>
 
 一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：读 DSH 本来就在写的会话日志，把「这个工作区里到底什么管用」整理成一份**带出处**的清单交给 agent —— 哪些命令能跑通、哪些一跑必挂、以及当时是换成什么把它救回来的。
