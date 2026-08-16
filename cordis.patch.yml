@@ -1,0 +1,7 @@
+# Bundle layer for dsh-precedent, applied after the profile's base layers.
+# `ctx.sessionQuery` is already mounted by @deepseek-ai/dsh-base (as
+# session-query-sqlite with search disabled); this plugin uses only the
+# backend-independent exact reads, so no provider override is needed here.
+- insert:
+    - id: precedent
+      name: dsh-precedent
