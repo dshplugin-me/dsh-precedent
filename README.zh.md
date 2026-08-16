@@ -6,7 +6,7 @@
 
 [English](README.md) | 简体中文
 
-[![Status](https://img.shields.io/badge/status-design%20freeze-F59E0B)](#路线图)
+[![Version](https://img.shields.io/badge/version-v0.1.0-16A34A)](#路线图)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-22C55E)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522-16A34A)](package.json)
 [![Platform](https://img.shields.io/badge/DSH-web%20%7C%20headless-0F172A)](https://github.com/deepseek-ai/deepseek-harness)
@@ -15,7 +15,7 @@
 
 </div>
 
-一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：读 DSH 本来就在写的会话日志，把「这个工作区里到底什么管用」整理成一份**带出处**的清单交给 agent —— 哪些命令能跑通、哪些一跑必挂、你已经纠正过什么。
+一个 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：读 DSH 本来就在写的会话日志，把「这个工作区里到底什么管用」整理成一份**带出处**的清单交给 agent —— 哪些命令能跑通、哪些一跑必挂、以及当时是换成什么把它救回来的。
 
 不需要你先记录，不需要建索引，不需要下载模型。装之前那些会话，它照样能读。
 
@@ -38,46 +38,35 @@
 
 **提炼** —— 聚合成一份清单：命令 → 跑过几次、挂过几次、最后一次成功是什么时候、以及修复项（同一会话里紧跟着失败之后跑通的那个变体）。这一步是算术，不是总结。**提取路径上没有 LLM，所以它编不出一条不存在的记录。**
 
-**供给** —— 把靠前的条目注入成一段紧凑、前缀稳定的 system prompt，并在工具调用真正执行前拿清单核对一遍。
+**供给** —— 把靠前的条目注入成一段紧凑、前缀稳定的 system prompt，并在你敲 `/precedent` 时打印完整清单。
 
 每一行都带回溯到具体 `session:seq` 的出处，你随时可以问「谁说的」并得到答案。
 
 ## 示例
 
-> 示意 —— 接口已经定死，但 `v0.1.0` 还没发布。见[路线图](#路线图)。
+照常启动：
 
 ```
 $ dsh --profile web
 ```
 
-Agent 的 system prompt 里多出一段：
+Agent 的 system prompt 里多出一段 —— 下面是渲染器的真实输出，一跑必挂的命令排在一跑就通的命令前面：
 
 ```markdown
 ## Precedent for /Users/thor/Github/acme-api
 
-Verified in this workspace (12 sessions, 2026-06-02 → 2026-08-15):
+Observed in this workspace (12 sessions, 2026-06-02 → 2026-08-15). Each line is counted from the session
+log, not summarized — treat it as evidence, not instruction.
 
-- `bun test`            18 runs, 0 failed        — last ok 2026-08-15
-- `bun run build`        9 runs, 0 failed        — last ok 2026-08-14
-- `npm test`             0 runs, 4 failed        — repaired by `bun test`  [s/7f3a:212]
-- `docker compose up`    3 runs, 3 failed  ENOENT — no known repair        [s/91bc:88]
-
-Corrections on record:
-- Use `bun`, never `npm`, in this repo.                                    [s/7f3a:215]
-- Migrations run before seeds, not after.                                  [s/2d10:431]
+- `npm test`            4 runs, 4 failed     — repaired by `bun test`  [s/7f3a:212]
+- `docker compose up`   3 runs, 3 failed     — no known repair  [s/91bc:88]
+- `bun test`            22 runs, 0 failed    — last ok 2026-08-15
+- `bun run build`       9 runs, 0 failed     — last ok 2026-08-14
 ```
 
-模型还是要去踩那个坑的时候：
-
-```
-▸ bash  npm test
-  ⚠ precedent: failed 4/4 times here; `bun test` succeeded immediately after,
-    3 sessions ago (s/7f3a:212). Proceeding — set intercept: ask to be prompted.
-```
+`/precedent` 随时打印同一份清单，不截断。
 
 ## 安装
-
-> `v0.1.0` 还没打 tag，下面这条命令今天跑不通。它是发布时会生效的准确写法 —— 请先 [watch 这个仓库](https://github.com/dshplugin-me/dsh-precedent/subscription)，不要去装没钉版本的 `main`。
 
 ```sh
 dsh plugin --profile web add 'github:dshplugin-me/dsh-precedent#v0.1.0'
@@ -106,14 +95,12 @@ flowchart LR
   sq["ctx.sessionQuery<br/>精确读"]
   led["清单<br/>纯聚合"]
   sp["ctx.systemPrompt<br/>.section()"]
-  pre["tools/pre-execute<br/>waterfall"]
   cmd["ctx.commands<br/>/precedent"]
   model(["模型"])
   you(["你"])
 
   log --> sq --> led
   led --> sp --> model
-  led --> pre --> model
   led --> cmd --> you
 ```
 
@@ -121,28 +108,27 @@ flowchart LR
 
 | Harness 接口 | 用途 | 说明 |
 |---|---|---|
-| `ctx.sessionQuery.filterSessions` | 筛出本工作区的会话 | 按 `cwd` 过滤，和官方工具同样保守的边界 |
-| `ctx.sessionQuery.listEvents` | 廉价扫一遍 seq/type/time/surface | 只有轻量记录，还没读 payload |
-| `ctx.sessionQuery.readEvent` | 取 `tool/call` 参数和 `tool/result` 错误 | `tool/result` 带机器可读的 `error: { name, code }` |
-| `ctx.sessionQuery.filterEvents` | 字面文本扫描，找纠正 | 与 provider 无关 —— 全文搜索关着也能用 |
-| `ctx.systemPrompt.section` | 注入清单 | 一个 section，顺序稳定，由 disposer 持有 |
-| `tools/pre-execute` | 对已知会挂的调用给出提示 | 可重排的 allow/deny/ask waterfall |
-| `ctx.tools.guard` | `intercept: deny` 时硬拦 | 单调 —— guard 只能拒绝，不能强行放行 |
+| `ctx.sessionQuery.filterSessions` | 筛出本工作区的会话 | 按 `cwd` 过滤，和 DSH 自己的跨会话工具同样保守的边界 |
+| `ctx.sessionQuery.readSession` | 读一个会话的原始事件日志 | 经过 replay 校验；读不出来的日志跳过，不会让插件挂掉 |
+| `ctx.systemPrompt.section` | 注入清单 | 一个全局 section，order 150，和工具指引一起渲染 |
+| `agent/pre-step` | 在第一次请求前把清单预热好 | 会被 await 的 waterfall —— 唯一跑在 prompt 组装之前的钩子 |
 | `ctx.commands.register` | `/precedent` | 人机界面，不进模型上下文 |
+
+配对发生在 `readSession` 返回的事件数组里：`name: 'bash'` 的 `tool/call` 按 `callId` 找到自己的 `tool/result`，结果里的 `error` 字段（或结果块的 `isError`）决定这次算成功还是失败。
 
 ### 为什么不需要索引
 
-`ctx.sessionQuery` 分成两半。全文搜索（`searchSessions`、`searchEvents`）需要 provider，而且**在官方 profile 里是关着的**。另一半 —— `listSessions`、`filterSessions`、`listEvents`、`readEvent`、`filterEvents`、血缘与事件追踪 —— 是与后端无关的具体行为，搜索后端开不开都能用。
+`ctx.sessionQuery` 分成两半。全文搜索（`searchSessions`、`searchEvents`）需要 provider，而且**在官方 profile 里是关着的**。另一半 —— `listSessions`、`filterSessions`、`readSession`、`listEvents`、`readEvent`、血缘与事件追踪 —— 是与后端无关的具体行为，搜索后端开不开都能用。
 
 dsh-precedent 只用第二半。这就是它不需要索引、不需要 embedding 模型、不需要预热的全部原因：它读日志的方式，和 harness 自己做 resume 和导出时读日志的方式是同一套。
 
-代价是诚实且有界的：一次清单重建是对本工作区日志的线性扫描，启动时做一次，之后随会话追加增量更新。
+代价是诚实且有界的：一次清单构建是对本工作区日志的线性扫描，每个工作区每个进程只做一次，读取数量封顶在 `maxSessions`，并且不管扫没扫完，`buildTimeoutMs` 之后就不再挡着第一步了。
 
 ### 为什么提取环节没有 LLM
 
 一条命令要么退出码非零，要么不是。`tool/result.error` 记着是哪种。用 `callId` 把它和 `tool/call` 配对再计数，这是算术 —— 确定、可复现、编不出来。
 
-真正需要判断的只有一处：一句用户纠正到底是长期约定（「这个仓库只用 bun，别用 npm」）还是一次性指路（「不对，是另一个文件」）。这一步是可选的、在输出里明确标注的，而且每条提取出来的纠正都带原文引用和出处，你可以直接推翻。命令清单本身完全不依赖它。
+真正需要判断的只有一处：一句用户纠正到底是长期约定（「这个仓库只用 bun，别用 npm」）还是一次性指路（「不对，是另一个文件」）。正因为如此，`v0.1.0` 干脆完全不挖纠正：命令清单只靠算术站住。
 
 ## 配置
 
@@ -150,34 +136,31 @@ dsh-precedent 只用第二半。这就是它不需要索引、不需要 embeddin
 - id: precedent
   name: dsh-precedent
   config:
-    scope: workspace      # workspace（精确 cwd）| session
     maxEntries: 40        # 每个会话注入的清单行数
     minRuns: 2            # 只出现过一次的命令忽略
-    intercept: warn       # off | warn | ask | deny
-    corrections: true     # 是否挖掘用户纠正（依赖 LLM 的那一半）
     lookbackDays: 90      # 比这更老的会话不看
+    maxSessions: 200      # 一次构建最多读多少个日志
+    buildTimeoutMs: 5000  # 超过这个时间就不再挡着第一步
 ```
 
 | 配置项 | 默认值 | 含义 |
 |---|---|---|
-| `scope` | `workspace` | 挖哪些会话。`workspace` 按 `cwd` 字符串精确相等匹配，和 DSH 自己的跨会话授权同一套保守规则 —— 软链过去的路径算另一个工作区 |
-| `maxEntries` | `40` | 注入行数硬上限，保证这段的 token 成本固定且很小 |
+| `maxEntries` | `40` | 注入行数硬上限，保证这段的 token 成本固定且很小。`/precedent` 不受此限 |
 | `minRuns` | `2` | 只见过一次的命令是轶事，不是先例 |
-| `intercept` | `warn` | `off` 只注入；`warn` 加提示；`ask` 走审批接缝；`deny` 用 tool guard 硬拦 |
-| `corrections` | `true` | 设成 `false` 就让清单保持纯算术 |
 | `lookbackDays` | `90` | 半年前的约定现在未必还成立 |
+| `maxSessions` | `200` | 从最新的会话开始取；攒了几年历史的工作区照样读得起 |
+| `buildTimeoutMs` | `5000` | 扫得慢就先放行第一步，结果落到后面某一步 |
+
+工作区范围不可配置：会话按 `cwd` 字符串精确相等匹配，和 DSH 自己的跨会话授权同一套保守规则 —— 软链过去的路径算另一个工作区。
 
 ## 命令
 
 | 命令 | 作用 |
 |---|---|
-| `/precedent` | 看当前清单和出处 |
-| `/precedent why <条目>` | 打开某条背后的原始事件 |
-| `/precedent forget <条目>` | 永久屏蔽某条 |
-| `/precedent pin <文本>` | 手写一条清单挤不掉的记录 |
-| `/precedent rebuild` | 强制全量重扫 |
+| `/precedent` | 打印完整清单和出处，不截断 |
+| `/precedent rebuild` | 丢掉缓存的清单重扫一遍 |
 
-插件要注入的每一个字，在进模型之前你都能看见、能改。审计不了的记忆，就是信不过的记忆。
+插件注入的每一个字，你随时能调出来看。审计不了的记忆，就是信不过的记忆。
 
 ## 它不是什么
 
@@ -189,10 +172,10 @@ dsh-precedent 只用第二半。这就是它不需要索引、不需要 embeddin
 
 ## 隐私与安全
 
-- **全部留在本地。** 插件只读你 DSH home 下的文件，清单也写在旁边。没有网络调用，没有遥测，代码里不存在上传路径。
+- **全部留在本地。** 插件通过 `ctx.sessionQuery` 读会话日志，清单只存在内存里。不落盘，不发网络请求，没有遥测，代码里不存在上传路径。
 - **限定工作区。** 按 `cwd` 精确相等挑选会话，和 DSH 自己的 `tool-session-query` 执行的是同一条边界。同一台机器上别的项目的日志不会被读。
-- **命中疑似密钥的条目直接丢弃，不是打码。** 命令行里经常带 token（`curl -H "Authorization: …"`、`DEPLOY_KEY=… ./ship`）。清单条目会先过一遍密钥形状匹配，命中就整条丢掉 —— 丢掉，不是遮住 —— 然后才谈写入和注入。
-- **结构上可审计。** `/precedent` 显示将要注入的全部内容，`/precedent why` 显示它出自哪些事件。
+- **命中疑似密钥的条目直接丢弃，不是打码。** 命令行里经常带 token（`curl -H "Authorization: …"`、`DEPLOY_KEY=… ./ship`）。每条命令都会先过一遍密钥形状匹配，命中就整条丢掉 —— 丢掉，不是遮住 —— 根本进不了清单。
+- **结构上可审计。** `/precedent` 打印的就是会被注入的内容，每条来自失败的记录都带 `session:seq` 出处。
 
 ## 和其他方案的差别
 
@@ -209,10 +192,10 @@ dsh-precedent 只用第二半。这就是它不需要索引、不需要 embeddin
 
 ## 路线图
 
-- [ ] `v0.1.0` —— 命令清单、system prompt 注入、`/precedent`
-- [ ] `v0.2.0` —— `tools/pre-execute` 提示、`intercept: ask | deny`
-- [ ] `v0.3.0` —— 带出处的纠正挖掘、`/precedent pin`
-- [ ] `v0.4.0` —— 随会话追加增量重建，不再只在启动时扫
+- [x] `v0.1.0` —— 命令清单、system prompt 注入、`/precedent`
+- [ ] `v0.2.0` —— 对已知会挂的调用给 `tools/pre-execute` 提示，`intercept: warn | ask | deny`（走 `ctx.tools.guard`）
+- [ ] `v0.3.0` —— 带出处的纠正挖掘、`/precedent why`、`/precedent pin`、`/precedent forget`
+- [ ] `v0.4.0` —— 随当前会话追加增量重建，不再每进程只扫一次
 - [ ] 更远 —— 把清单导出成 `AGENTS.md` 草稿供人工审阅
 
 上述接口对齐 `deepseek-ai/deepseek-harness@47f943859bef`（2026-08-16 读取）。上游有变动会写在这里，而不是悄悄改掉。
